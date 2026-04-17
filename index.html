@@ -1,0 +1,451 @@
+<!DOCTYPE html>
+<html>
+<head>
+<title>Manajemen Resi</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+
+<style>
+* { box-sizing: border-box; }
+
+body { font-family:-apple-system,sans-serif; background:#eef2f7; margin:0;}
+.container { max-width:420px; margin:auto; padding:10px;}
+
+#jamSekarang {
+ background:linear-gradient(135deg,#111,#222);
+ color:#00ff88;
+ padding:14px;
+ border-radius:16px;
+ text-align:center;
+ margin-bottom:12px;
+}
+.tanggal {font-size:11px; opacity:.6;}
+.jam {font-size:34px; font-weight:bold;}
+
+.card {
+ background:white;
+ border-radius:18px;
+ padding:16px;
+ box-shadow:0 8px 20px rgba(0,0,0,0.08);
+}
+
+.search-box { display:flex; gap:6px; margin-bottom:10px;}
+.search-box input {
+ flex:1;
+ padding:14px;
+ border-radius:12px;
+ border:2px solid #ddd;
+}
+.search-box button {
+ padding:12px;
+ border-radius:10px;
+ background:#111;
+ color:white;
+ border:none;
+}
+
+.tab-container { display:flex; overflow:auto; gap:6px; margin-bottom:10px;}
+.tab {
+ padding:8px 12px;
+ border-radius:10px;
+ background:#ddd;
+ font-size:12px;
+ cursor:pointer;
+ white-space:nowrap;
+}
+.tab.active { background:#111; color:white;}
+.tab-add { background:#22c55e; color:white;}
+
+input {
+ width:100%;
+ padding:14px;
+ border-radius:12px;
+ border:2px solid #ddd;
+ margin-bottom:10px;
+}
+input:focus {
+ border-color:#22c55e;
+ background:#ecfdf5;
+}
+
+.status {
+ padding:10px;
+ border-radius:10px;
+ display:none;
+ margin-bottom:10px;
+ text-align:center;
+ font-weight:bold;
+}
+.success { background:#22c55e; color:white;}
+.error { background:#ef4444; color:white;}
+
+.btn-group { display:flex; gap:6px; margin-bottom:10px;}
+button {
+ flex:1;
+ padding:12px;
+ border:none;
+ border-radius:10px;
+ color:white;
+}
+button:disabled { opacity:0.5;}
+
+.btn-tambah { background:#22c55e;}
+.btn-reset { background:#ef4444;}
+.btn-export { background:#3b82f6;}
+
+.stats { display:flex;}
+.stat-box {
+ flex:1;
+ margin:2px;
+ padding:6px;
+ border-radius:8px;
+ color:white;
+ text-align:center;
+ font-size:12px;
+}
+.orange{background:orange;}
+.gray{background:gray;}
+.blue{background:#3b82f6;}
+
+ul{padding:0;}
+li{
+ list-style:none;
+ margin:6px 0;
+ padding:10px;
+ border-radius:10px;
+ position:relative;
+}
+.waktu{font-size:11px; opacity:.6;}
+
+.btn-hapus{
+ position:absolute;
+ right:5px;
+ top:5px;
+ background:red;
+ font-size:10px;
+ padding:3px 6px;
+ color:white;
+ border:none;
+}
+
+.btn-restore{
+ position:absolute;
+ right:40px;
+ top:5px;
+ background:green;
+ font-size:10px;
+ padding:3px 6px;
+ color:white;
+ border:none;
+}
+</style>
+</head>
+
+<body>
+
+<div class="container">
+
+<div id="jamSekarang">
+<div class="tanggal" id="tanggal"></div>
+<div class="jam" id="jam"></div>
+</div>
+
+<div class="card">
+
+<h3>Input Resi</h3>
+
+<div class="search-box">
+<input id="searchInput" placeholder="Cari resi...">
+<button onclick="cariResi()">Cari</button>
+</div>
+
+<div id="hasilSearch" class="status"></div>
+
+<div class="tab-container" id="tabGrup"></div>
+
+<input id="resiInput" placeholder="Scan / ketik resi...">
+
+<div class="btn-group">
+<button class="btn-tambah" onclick="tambahResi()">Tambah</button>
+<button class="btn-reset" onclick="resetSemua()">Reset</button>
+<button class="btn-export" onclick="exportExcel()">Export</button>
+</div>
+
+<div id="pesan" class="status"></div>
+
+<h4>Total: <span id="total">0</span></h4>
+
+<div class="stats">
+<div class="stat-box orange">🟧<br><span id="totalOrange">0</span></div>
+<div class="stat-box gray">⚪<br><span id="totalAbu">0</span></div>
+<div class="stat-box blue">🔵<br><span id="totalBiru">0</span></div>
+</div>
+
+<ul id="daftarResi"></ul>
+
+</div>
+</div>
+
+<script>
+
+let dataResi=[];
+let dataHapus=[];
+let daftarGrup=["Grup 1"];
+let grupAktif="ALL";
+
+let s=localStorage.getItem("resi");
+if(s) dataResi=JSON.parse(s);
+
+let h=localStorage.getItem("hapus");
+if(h) dataHapus=JSON.parse(h);
+
+function getWaktu(){return new Date().toLocaleString();}
+
+// JAM
+setInterval(()=>{
+let d=new Date();
+tanggal.innerText=d.toLocaleDateString();
+jam.innerText=d.toLocaleTimeString();
+},1000);
+
+// SUARA
+function bunyi(t){
+let u=new SpeechSynthesisUtterance(t==="success"?"OK":"Double");
+speechSynthesis.cancel();
+speechSynthesis.speak(u);
+}
+
+// SAVE
+function simpan(){
+localStorage.setItem("resi",JSON.stringify(dataResi));
+localStorage.setItem("hapus",JSON.stringify(dataHapus));
+}
+
+// TAB
+function renderTab(){
+let wrap=document.getElementById("tabGrup");
+wrap.innerHTML="";
+
+let tabAll=document.createElement("div");
+tabAll.className="tab"+(grupAktif==="ALL"?" active":"");
+tabAll.innerText="ALL ("+dataResi.length+")";
+tabAll.onclick=()=>{grupAktif="ALL";tampil();};
+wrap.appendChild(tabAll);
+
+daftarGrup.forEach(g=>{
+let total=dataResi.filter(x=>x.grup===g).length;
+let tab=document.createElement("div");
+tab.className="tab"+(g===grupAktif?" active":"");
+tab.innerText=g+" ("+total+")";
+tab.onclick=()=>{grupAktif=g;tampil();};
+wrap.appendChild(tab);
+});
+
+// TAB HAPUS
+let tabHapus=document.createElement("div");
+tabHapus.className="tab"+(grupAktif==="HAPUS"?" active":"");
+tabHapus.innerText="HAPUS ("+dataHapus.length+")";
+tabHapus.onclick=()=>{grupAktif="HAPUS";tampil();};
+wrap.appendChild(tabHapus);
+
+// tambah grup
+let add=document.createElement("div");
+add.className="tab tab-add";
+add.innerText="+";
+add.onclick=()=>{
+let nama="Grup "+(daftarGrup.length+1);
+daftarGrup.push(nama);
+grupAktif=nama;
+tampil();
+};
+wrap.appendChild(add);
+}
+
+// TAMBAH
+function tambahResi(){
+
+if(grupAktif==="ALL" || grupAktif==="HAPUS"){
+alert("Tidak bisa input di tab ini");
+return;
+}
+
+let val=resiInput.value.trim();
+
+if(!val){
+pesan.className="status error";
+pesan.style.display="block";
+pesan.innerText="Kosong";
+return;
+}
+
+let ex=dataResi.find(x=>x.resi===val);
+
+if(ex){
+pesan.className="status error";
+pesan.style.display="block";
+pesan.innerHTML="Sudah ada!<br>Grup: "+ex.grup+"<br>"+ex.waktu;
+bunyi("error");
+resiInput.select();
+setTimeout(()=>resiInput.focus(),100);
+return;
+}
+
+dataResi.push({resi:val,waktu:getWaktu(),grup:grupAktif});
+bunyi("success");
+
+resiInput.value="";
+resiInput.focus();
+
+simpan();
+tampil();
+}
+
+// TAMPIL
+function tampil(){
+
+let isAll = grupAktif==="ALL";
+let isHapus = grupAktif==="HAPUS";
+
+resiInput.disabled = (isAll || isHapus);
+document.querySelector(".btn-tambah").disabled = (isAll || isHapus);
+document.querySelector(".btn-reset").disabled = (isAll || isHapus);
+
+let list=daftarResi;
+
+let f;
+if(isAll){ f=dataResi; }
+else if(isHapus){ f=dataHapus; }
+else{ f=dataResi.filter(x=>x.grup===grupAktif); }
+
+list.innerHTML="";
+
+[...f].reverse().forEach(x=>{
+let li=document.createElement("li");
+li.innerHTML=x.resi+"<div class='waktu'>"+x.waktu+(isAll?" | "+x.grup:"")+"</div>";
+
+if(isHapus){
+
+let btnR=document.createElement("button");
+btnR.innerText="↩";
+btnR.className="btn-restore";
+btnR.onclick=()=>restore(x.resi,x.waktu);
+
+let btnD=document.createElement("button");
+btnD.innerText="X";
+btnD.className="btn-hapus";
+btnD.onclick=()=>hapusPermanen(x.resi,x.waktu);
+
+li.appendChild(btnR);
+li.appendChild(btnD);
+
+}else if(!isAll){
+
+let btn=document.createElement("button");
+btn.innerText="X";
+btn.className="btn-hapus";
+btn.onclick=()=>hapus(x.resi,x.waktu);
+li.appendChild(btn);
+}
+
+list.appendChild(li);
+});
+
+renderTab();
+total.innerText=f.length;
+}
+
+// HAPUS → PINDAH
+function hapus(resi,waktu){
+let i=dataResi.findIndex(x=>x.resi===resi && x.waktu===waktu);
+if(i!==-1){
+dataHapus.push(dataResi[i]);
+dataResi.splice(i,1);
+}
+simpan(); tampil();
+}
+
+// RESTORE
+function restore(resi,waktu){
+let i=dataHapus.findIndex(x=>x.resi===resi && x.waktu===waktu);
+if(i!==-1){
+dataResi.push(dataHapus[i]);
+dataHapus.splice(i,1);
+}
+simpan(); tampil();
+}
+
+// HAPUS PERMANEN
+function hapusPermanen(resi,waktu){
+let i=dataHapus.findIndex(x=>x.resi===resi && x.waktu===waktu);
+if(i!==-1){
+dataHapus.splice(i,1);
+}
+simpan(); tampil();
+}
+
+// RESET
+function resetSemua(){
+if(grupAktif==="ALL" || grupAktif==="HAPUS"){
+alert("Tidak bisa reset di tab ini");
+return;
+}
+if(confirm("Hapus semua data grup ini?")){
+dataResi=dataResi.filter(x=>x.grup!==grupAktif);
+simpan(); tampil();
+}
+}
+
+// EXPORT
+function exportExcel(){
+let f = grupAktif==="ALL" ? dataResi :
+grupAktif==="HAPUS" ? dataHapus :
+dataResi.filter(x=>x.grup===grupAktif);
+
+if(!f.length){alert("Kosong");return;}
+
+let data=f.map((x,i)=>({
+No:i+1, Resi:x.resi, Waktu:x.waktu, Grup:x.grup||"HAPUS"
+}));
+
+let wb=XLSX.utils.book_new();
+let ws=XLSX.utils.json_to_sheet(data);
+XLSX.utils.book_append_sheet(wb,ws,"Data");
+XLSX.writeFile(wb,grupAktif+".xlsx");
+}
+
+// SEARCH
+function cariResi(){
+let val=searchInput.value.trim();
+let f=dataResi.find(x=>x.resi===val);
+
+hasilSearch.style.display="block";
+if(f){
+hasilSearch.className="status success";
+hasilSearch.innerHTML="Ditemukan<br>"+f.grup+"<br>"+f.waktu;
+}else{
+hasilSearch.className="status error";
+hasilSearch.innerText="Tidak ditemukan";
+}
+}
+
+// ENTER
+document.getElementById("resiInput").addEventListener("keydown", e=>{
+if(e.key==="Enter"){ e.preventDefault(); tambahResi();}
+});
+
+// AUTO FOCUS
+setInterval(()=>{
+if(document.activeElement!==resiInput && grupAktif!=="ALL" && grupAktif!=="HAPUS"){
+resiInput.focus();
+}
+},500);
+
+// INIT
+tampil();
+resiInput.focus();
+
+</script>
+
+</body>
+</html>
